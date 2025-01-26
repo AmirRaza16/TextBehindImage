@@ -1,0 +1,26 @@
+.container{
+    display: flex;
+    gap: 4rem;
+    justify-content: center;
+    align-items: center;
+    /* height: 100vh; */
+}
+
+.controls{
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+#imageForm{
+    display: flex;
+    flex-direction: column;
+}
+
+
+#previewCanvas {
+    border: 1px solid #ccc;
+    width: 500px;
+    height: 500px; /* Maintain aspect ratio */
+    display: block; /* Centering improvements */
+    margin: 0 auto;
+}
