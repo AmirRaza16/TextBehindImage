@@ -528,423 +528,428 @@
 
     <script>
 
-        const imageInput = document.getElementById('image');
-        const textInput = document.getElementById('custom_text');
-        const fontSelect = document.getElementById('font_name');
-        const fontSizeInput = document.getElementById('font_size');
-        const transparencyInput = document.getElementById('font_transparency');
-        const rotationInput = document.getElementById('text_rotation_angle');
-        const horizontalOffsetInput = document.getElementById('horizontal_offset');
-        const verticalOffsetInput = document.getElementById('vertical_offset');
-        const fontColorInput = document.getElementById('font_color');
+    const textInput =
+        document.getElementById('custom_text');
 
-        const previewCanvas = document.getElementById('previewCanvas');
-        const ctx = previewCanvas.getContext('2d');
+    const fontSelect =
+        document.getElementById('font_name');
 
-        const placeholder = document.getElementById('placeholder');
+    const fontSizeInput =
+        document.getElementById('font_size');
 
-        let uploadedImage = null;
-        let foregroundImage = null;
+    const fontColorInput =
+        document.getElementById('font_color');
 
-        const fontSizeValue = document.getElementById('fontSizeValue');
-        const transparencyValue = document.getElementById('transparencyValue');
-        const rotationValue = document.getElementById('rotationValue');
-        const horizontalValue = document.getElementById('horizontalValue');
-        const verticalValue = document.getElementById('verticalValue');
-        const colorCode = document.getElementById('colorCode');
+    const transparencyInput =
+        document.getElementById('font_transparency');
 
-        async function generateForegroundPreview(file) {
+    const rotationInput =
+        document.getElementById('text_rotation_angle');
 
-            const formData = new FormData();
+    const horizontalOffsetInput =
+        document.getElementById('horizontal_offset');
 
-            formData.append('image', file);
+    const verticalOffsetInput =
+        document.getElementById('vertical_offset');
 
-            try {
+    const imageInput =
+        document.getElementById('image');
 
-                const response = await fetch(
-                    '/preview-cutout',
-                    {
-                        method: 'POST',
-                        body: formData
-                    }
-                );
+    const previewCanvas =
+        document.getElementById('previewCanvas');
 
-                if (!response.ok) {
+    const ctx =
+        previewCanvas.getContext('2d');
 
-                    throw new Error(
-                        'Preview request failed'
-                    );
-                }
+    const placeholder =
+        document.getElementById('placeholder');
 
-                const blob =
-                    await response.blob();
+    /*
+    --------------------------------
+    UI Labels
+    --------------------------------
+    */
 
-                const imageUrl =
-                    URL.createObjectURL(blob);
+    const fontSizeValue =
+        document.getElementById('fontSizeValue');
 
-                const img = new Image();
+    const transparencyValue =
+        document.getElementById('transparencyValue');
 
-                img.onload = async function () {
+    const rotationValue =
+        document.getElementById('rotationValue');
 
-                    uploadedImage = img;
+    const horizontalValue =
+        document.getElementById('horizontalValue');
 
-                    placeholder.style.display = 'none';
+    const verticalValue =
+        document.getElementById('verticalValue');
 
-                    try {
+    const colorCode =
+        document.getElementById('colorCode');
 
-                        const selectedFont =
-                            fontSelect.value;
+    /*
+    --------------------------------
+    State
+    --------------------------------
+    */
 
-                        await document.fonts.load(
-                            `20px "${selectedFont}"`
-                        );
+    let uploadedImage = null;
 
-                    } catch (error) {
+    /*
+    --------------------------------
+    Update UI Labels
+    --------------------------------
+    */
 
-                        console.error(
-                            'Initial font preload failed:',
-                            error
-                        );
-                    }
+    function updateValueDisplays() {
 
-                    requestAnimationFrame(() => {
+        fontSizeValue.innerText =
+            fontSizeInput.value;
 
-                        updatePreview();
-                    });
-                };
+        transparencyValue.innerText =
+            transparencyInput.value;
 
-                img.src = imageUrl;
+        rotationValue.innerText =
+            rotationInput.value + '°';
 
-            } catch (error) {
+        horizontalValue.innerText =
+            horizontalOffsetInput.value;
 
-                console.error(
-                    'Foreground preview error:',
-                    error
-                );
-            }
-        }
+        verticalValue.innerText =
+            verticalOffsetInput.value;
 
-        function updateValueDisplays() {
+        colorCode.innerText =
+            fontColorInput.value;
+    }
 
-            fontSizeValue.innerText = fontSizeInput.value;
+    /*
+    --------------------------------
+    Load Image
+    --------------------------------
+    */
 
-            transparencyValue.innerText =
-                transparencyInput.value;
+    function loadImage(file, callback) {
 
-            rotationValue.innerText =
-                rotationInput.value + '°';
+        const reader = new FileReader();
 
-            horizontalValue.innerText =
-                horizontalOffsetInput.value;
+        reader.onload = (e) => {
 
-            verticalValue.innerText =
-                verticalOffsetInput.value;
+            const img = new Image();
 
-            colorCode.innerText =
-                fontColorInput.value;
-        }
+            img.onload = () => {
 
-        function loadImage(file) {
-
-            const reader = new FileReader();
-
-            reader.onload = function (e) {
-
-                const img = new Image();
-
-                img.onload = async function () {
-
-                    uploadedImage = img;
-
-                    placeholder.style.display = 'none';
-
-                    const selectedFont =
-                        fontSelect.value;
-
-                    try {
-
-                        await document.fonts.load(
-                            `20px "${selectedFont}"`
-                        );
-
-                    } catch (error) {
-
-                        console.error(
-                            'Font preload failed:',
-                            error
-                        );
-                    }
-
-                    requestAnimationFrame(() => {
-
-                        updatePreview();
-                    });
-                };
-
-                img.src = e.target.result;
+                callback(img);
             };
 
-            reader.readAsDataURL(file);
-        }
+            img.src = e.target.result;
+        };
 
-        imageInput.addEventListener('change', (e) => {
+        reader.readAsDataURL(file);
+    }
 
-            const file = e.target.files[0];
+    /*
+    --------------------------------
+    Image Upload
+    --------------------------------
+    */
+
+    imageInput.addEventListener(
+        'change',
+        (event) => {
+
+            const file =
+                event.target.files[0];
 
             if (file) {
-                loadImage(file);
-                // generateForegroundPreview(file);
+
+                loadImage(file, (img) => {
+
+                    uploadedImage = img;
+
+                    previewCanvas.style.width =
+                        'auto';
+
+                    previewCanvas.style.height =
+                        'auto';
+
+                    placeholder.style.display =
+                        'none';
+
+                    updatePreview();
+                    requestAnimationFrame(
+                        updatePreview
+                    );
+                });
             }
-        });
+        }
+    );
 
-        function hexToRgba(hex, alpha) {
+    /*
+    --------------------------------
+    Preview Renderer
+    --------------------------------
+    */
 
-            const r = parseInt(hex.slice(1, 3), 16);
-            const g = parseInt(hex.slice(3, 5), 16);
-            const b = parseInt(hex.slice(5, 7), 16);
+    function updatePreview() {
 
-            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        if (!uploadedImage) return;
+
+        /*
+        Responsive scaling
+        */
+
+        const MAX_WIDTH = 900;
+
+        let scale = 1;
+
+        if (
+            uploadedImage.width > MAX_WIDTH
+        ) {
+
+            scale =
+                MAX_WIDTH / uploadedImage.width;
         }
 
+        const canvasWidth =
+            uploadedImage.width * scale;
 
-        function updatePreview() {
+        const canvasHeight =
+            uploadedImage.height * scale;
 
-            if (!uploadedImage) return;
+        previewCanvas.width =
+            canvasWidth;
 
-            const MAX_WIDTH = 900;
+        previewCanvas.height =
+            canvasHeight;
 
-            let scale = 1;
+        previewCanvas.style.width =
+            `${canvasWidth}px`;
 
-            if (uploadedImage.width > MAX_WIDTH) {
+        previewCanvas.style.height =
+            `${canvasHeight}px`;
 
-                scale =
-                    MAX_WIDTH / uploadedImage.width;
-            }
+        /*
+        Clear canvas
+        */
 
-            const canvasWidth =
-                uploadedImage.width * scale;
+        ctx.clearRect(
+            0,
+            0,
+            canvasWidth,
+            canvasHeight
+        );
 
-            const canvasHeight =
-                uploadedImage.height * scale;
+        /*
+        Draw image
+        */
 
-            const dpr =
-                window.devicePixelRatio || 1;
+        ctx.drawImage(
+            uploadedImage,
+            0,
+            0,
+            canvasWidth,
+            canvasHeight
+        );
 
-            previewCanvas.width =
-                canvasWidth * dpr;
+        /*
+        Text settings
+        */
 
-            previewCanvas.height =
-                canvasHeight * dpr;
+        const fontSize =
+            parseInt(fontSizeInput.value)
+            * scale;
 
-            previewCanvas.style.width =
-                `${canvasWidth}px`;
+        const fontColor =
+            fontColorInput.value;
 
-            previewCanvas.style.height =
-                `${canvasHeight}px`;
+        const transparency =
+            parseInt(
+                transparencyInput.value
+            ) / 255;
 
-            /*
-            Reset transform completely
-            */
+        const rotation =
+            parseInt(rotationInput.value);
 
-            ctx.setTransform(
-                dpr,
-                0,
-                0,
-                dpr,
-                0,
-                0
+        const text =
+            textInput.value;
+
+        const horizontalOffset =
+            parseInt(
+                horizontalOffsetInput.value
+            ) * canvasWidth / 100;
+
+        const verticalOffset =
+            parseInt(
+                verticalOffsetInput.value
+            ) * canvasHeight / 100;
+
+        const selectedFont =
+            fontSelect.value;
+
+        /*
+        Apply font
+        */
+
+        ctx.save();
+
+        ctx.translate(
+            canvasWidth / 2,
+            canvasHeight / 2
+        );
+
+        ctx.rotate(
+            rotation * Math.PI / 180
+        );
+
+        ctx.font =
+            `${fontSize}px "${selectedFont}"`;
+
+        ctx.fillStyle =
+            hexToRgba(
+                fontColor,
+                transparency
             );
 
-            /*
-            Clear full canvas
-            */
+        ctx.textAlign = 'center';
 
-            ctx.clearRect(
-                0,
-                0,
-                canvasWidth,
-                canvasHeight
+        ctx.textBaseline = 'middle';
+
+        ctx.fillText(
+            text,
+            horizontalOffset,
+            verticalOffset
+        );
+
+        ctx.restore();
+    }
+
+    /*
+    --------------------------------
+    HEX → RGBA
+    --------------------------------
+    */
+
+    function hexToRgba(hex, alpha) {
+
+        const r =
+            parseInt(hex.slice(1, 3), 16);
+
+        const g =
+            parseInt(hex.slice(3, 5), 16);
+
+        const b =
+            parseInt(hex.slice(5, 7), 16);
+
+        return `
+            rgba(${r}, ${g}, ${b}, ${alpha})
+        `;
+    }
+
+    /*
+    --------------------------------
+    Font Change
+    --------------------------------
+    */
+
+    fontSelect.addEventListener(
+        'change',
+        () => {
+
+            updatePreview();
+            requestAnimationFrame(
+                updatePreview
             );
-
-            /*
-            Draw image
-            */
-
-            ctx.drawImage(
-                uploadedImage,
-                0,
-                0,
-                canvasWidth,
-                canvasHeight
-            );
-
-            /*
-            Text settings
-            */
-
-            const fontSize =
-                parseInt(fontSizeInput.value) * scale;
-
-            const transparency =
-                parseInt(transparencyInput.value) / 255;
-
-            const rotation =
-                parseInt(rotationInput.value);
-
-            const horizontalOffset =
-                parseInt(horizontalOffsetInput.value)
-                * canvasWidth / 100;
-
-            const verticalOffset =
-                parseInt(verticalOffsetInput.value)
-                * canvasHeight / 100;
-
-            const text =
-                textInput.value;
-
-            const selectedFont =
-                fontSelect.value;
-
-            /*
-            Draw text
-            */
-
-            ctx.save();
-
-            ctx.translate(
-                canvasWidth / 2,
-                canvasHeight / 2
-            );
-
-            ctx.rotate(
-                rotation * Math.PI / 180
-            );
-
-            ctx.font =
-                `${fontSize}px "${selectedFont}", sans-serif`;
-
-            ctx.fillStyle =
-                hexToRgba(
-                    fontColorInput.value,
-                    transparency
-                );
-
-            ctx.textAlign = 'center';
-
-            ctx.textBaseline = 'middle';
-
-            ctx.fillText(
-                text,
-                horizontalOffset,
-                verticalOffset
-            );
-
-            ctx.restore();
         }
+    );
 
-        fontSelect.addEventListener(
-            'change',
-            async () => {
+    /*
+    --------------------------------
+    Live Inputs
+    --------------------------------
+    */
 
-                const selectedFont =
-                    fontSelect.value;
+    [
+        textInput,
+        fontSizeInput,
+        fontColorInput,
+        transparencyInput,
+        rotationInput,
+        horizontalOffsetInput,
+        verticalOffsetInput
+    ].forEach(input => {
 
-                try {
+        input.addEventListener(
+            'input',
+            () => {
 
-                    await document.fonts.load(
-                        `20px "${selectedFont}"`
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        'Font loading failed:',
-                        error
-                    );
-                }
+                updateValueDisplays();
 
                 updatePreview();
             }
         );
+    });
 
-        const inputs = [
+    /*
+    --------------------------------
+    Loader Handling
+    --------------------------------
+    */
 
-            textInput,
-            fontSelect,
-            fontSizeInput,
-            transparencyInput,
-            rotationInput,
-            horizontalOffsetInput,
-            verticalOffsetInput,
-            fontColorInput
+    const form =
+        document.getElementById('imageForm');
 
-        ];
+    const submitButton =
+        document.getElementById('submitButton');
 
-        inputs.forEach(input => {
+    const loadingOverlay =
+        document.getElementById('loadingOverlay');
 
-            input.addEventListener('input', () => {
+    const downloadFrame =
+        document.getElementById('downloadFrame');
 
-                updateValueDisplays();
-                updatePreview();
-            });
-        });
+    form.addEventListener('submit', () => {
 
-        const form =
-            document.getElementById('imageForm');
+        submitButton.disabled = true;
 
-        const submitButton =
-            document.getElementById('submitButton');
+        submitButton.innerText =
+            'Processing...';
 
-        const loadingOverlay =
-            document.getElementById('loadingOverlay');
+        loadingOverlay.classList.add('active');
+    });
 
-        form.addEventListener('submit', () => {
+    downloadFrame.addEventListener(
+        'load',
+        () => {
 
-            submitButton.disabled = true;
-
-            submitButton.innerText =
-                'Processing...';
-
-            loadingOverlay.classList.add('active');
-
-            setTimeout(() => {
-
-                loadingOverlay.classList.remove('active');
-
-                submitButton.disabled = false;
-
-                submitButton.innerText =
-                    'Generate Image';
-
-            }, 5000);
-        });
-
-        updateValueDisplays();
-
-        window.addEventListener(
-                'load',
-                async () => {
-
-                    const selectedFont =
-                        fontSelect.value;
-
-                    try {
-
-                        await document.fonts.load(
-                            `20px "${selectedFont}"`
-                        );
-
-                    } catch (error) {
-
-                        console.error(
-                            'Initial font load failed:',
-                            error
-                        );
-                    }
-                }
+            loadingOverlay.classList.remove(
+                'active'
             );
 
-    </script>
+            submitButton.disabled = false;
+
+            submitButton.innerText =
+                'Generate Image';
+        }
+    );
+
+    /*
+    --------------------------------
+    Init
+    --------------------------------
+    */
+
+    updateValueDisplays();
+
+    if (document.fonts && document.fonts.ready) {
+
+        document.fonts.ready.then(() => {
+
+            updatePreview();
+        });
+    }
+
+</script>
 
     <iframe
         id="downloadFrame"
