@@ -1,3 +1,8 @@
 /venv
 .env
 /tbivenv
+/static/uploads
+/static/outputs
+*.pyc
+__pycache__/
+instance/
