@@ -1,138 +1,278 @@
 import os
 import time
+import uuid
 import threading
-from flask import Flask, render_template, request, send_from_directory
+from flask import Flask, Response, render_template, request, send_file
 from rembg import remove
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
 
-# Paths for uploaded and processed files
-UPLOAD_FOLDER = 'static/uploads'
-OUTPUT_FOLDER = 'static/outputs'
-FONT_FOLDER = 'static/fonts'
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')
+OUTPUT_FOLDER = os.path.join(BASE_DIR, 'static', 'outputs')
+FONT_FOLDER = os.path.join(BASE_DIR, 'static', 'fonts')
+
+ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
+MAX_FILE_SIZE = 10 * 1024 * 1024
+
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['OUTPUT_FOLDER'] = OUTPUT_FOLDER
+app.config['MAX_CONTENT_LENGTH'] = MAX_FILE_SIZE
 
-# Ensure necessary directories exist
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(OUTPUT_FOLDER, exist_ok=True)
 
-def delayed_cleanup(file_paths, delay=60):
-    """Delete files after a specified delay."""
+
+def allowed_file(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+
+
+
+def delayed_cleanup(file_paths, delay=120):
     def cleanup():
         time.sleep(delay)
-        for path in file_paths:
-            if os.path.exists(path):
-                os.remove(path)
-    threading.Thread(target=cleanup).start()
 
+        for path in file_paths:
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except Exception as e:
+                app.logger.error(f'Cleanup failed for {path}: {e}')
+
+    threading.Thread(target=cleanup, daemon=True).start()
+
+
+def load_font_mapping():
+
+    font_mapping = {}
+
+    if not os.path.exists(FONT_FOLDER):
+
+        app.logger.error(
+            f'Font folder not found: {FONT_FOLDER}'
+        )
+
+        return font_mapping
+
+    for file in os.listdir(FONT_FOLDER):
+
+        # if file.lower().endswith('.ttf'):
+        if file.lower().endswith(('.ttf', '.otf')):
+
+            readable_name = (
+                file.replace('.ttf', '')
+                    .replace('-', ' ')
+                    .replace('_', ' ')
+            )
+
+            font_mapping[readable_name] = file
+
+    return dict(sorted(font_mapping.items()))
+
+@app.route('/preview-cutout', methods=['POST'])
+def preview_cutout():
+
+    try:
+
+        if 'image' not in request.files:
+            return {'error': 'No image'}, 400
+
+        uploaded_file = request.files['image']
+
+        image_data = uploaded_file.read()
+
+        output = remove(image_data)
+
+        return Response(
+            output,
+            mimetype='image/png'
+        )
+
+    except Exception as e:
+
+        app.logger.exception('Preview generation failed')
+
+        return {'error': str(e)}, 500
+    
 @app.route('/', methods=['GET', 'POST'])
 def index():
-    font_mapping = {
-        "Roboto Bold": "Roboto-Bold.ttf",
-        "Roboto Light": "Roboto-Light.ttf",
-        "OpenSans Medium": "OpenSans-Medium.ttf",
-        "Poppins ExtraBold": "Poppins-ExtraBold.ttf"
-    }
+
+    # font_mapping = {
+    #     'Roboto Bold': 'Roboto-Bold.ttf',
+    #     'Roboto Light': 'Roboto-Light.ttf',
+    #     'OpenSans Medium': 'OpenSans-Medium.ttf',
+    #     'Poppins ExtraBold': 'Poppins-ExtraBold.ttf'
+    # }
+
+    font_mapping = load_font_mapping()
 
     if request.method == 'POST':
+
+        if 'image' not in request.files:
+            return 'No image uploaded', 400
+
         uploaded_file = request.files['image']
-        custom_text = request.form.get('custom_text', 'TEXT')
-        font_name = request.form.get('font_name', 'Roboto-Bold.ttf')
-        font_size = int(request.form.get('font_size', 800))
-        font_color_hex = request.form.get('font_color', '#ffffff')
-        font_color = tuple(int(font_color_hex.lstrip('#')[i:i+2], 16) for i in (0, 2, 4))
-        font_transparency = int(request.form.get('font_transparency', 235))
-        text_rotation_angle = int(request.form.get('text_rotation_angle', 0))
-        horizontal_offset_percentage = int(request.form.get('horizontal_offset', 0))
-        vertical_offset_percentage = int(request.form.get('vertical_offset', 0))
 
         if uploaded_file.filename == '':
-            return "No file selected", 400
+            return 'No file selected', 400
 
-        input_path = os.path.join(app.config['UPLOAD_FOLDER'], uploaded_file.filename)
-        uploaded_file.save(input_path)
-
-        output_main_path = os.path.join(app.config['OUTPUT_FOLDER'], "main_image.png")
-        output_background_path = os.path.join(app.config['OUTPUT_FOLDER'], "background_image.png")
-        output_final_path = os.path.join(app.config['OUTPUT_FOLDER'], "final_image.jpg")
-
-        font_path = os.path.join(FONT_FOLDER, font_name)
+        if not allowed_file(uploaded_file.filename):
+            return 'Unsupported file format', 400
 
         try:
-            with open(input_path, "rb") as input_file:
-                input_image = input_file.read()
-                main_image_data = remove(input_image)
+            unique_id = uuid.uuid4().hex
 
-            with open(output_main_path, "wb") as output_file:
-                output_file.write(main_image_data)
+            filename = secure_filename(uploaded_file.filename)
+            extension = filename.rsplit('.', 1)[1].lower()
 
-            original_image = ImageOps.exif_transpose(Image.open(input_path)).convert("RGBA")
-            main_image = ImageOps.exif_transpose(Image.open(output_main_path)).convert("RGBA")
+            input_filename = f'{unique_id}.{extension}'
+            output_filename = f'{unique_id}_final.jpg'
+            cutout_filename = f'{unique_id}_cutout.png'
 
-            if main_image.size != original_image.size:
-                main_image = main_image.resize(original_image.size, Image.Resampling.LANCZOS)
+            input_path = os.path.join(app.config['UPLOAD_FOLDER'], input_filename)
+            output_path = os.path.join(app.config['OUTPUT_FOLDER'], output_filename)
+            cutout_path = os.path.join(app.config['OUTPUT_FOLDER'], cutout_filename)
 
-            def refine_foreground(image, threshold=200):
-                alpha = image.getchannel("A")
-                refined_alpha = alpha.point(lambda p: 255 if p > threshold else 0, mode="L")
-                image.putalpha(refined_alpha)
-                return image
+            uploaded_file.save(input_path)
 
-            main_image = refine_foreground(main_image)
+            custom_text = request.form.get('custom_text', 'TEXT')
+            # font_name = request.form.get('font_name', 'Roboto-Bold.ttf')
+            selected_font = request.form.get('font_name')
+            font_name = font_mapping.get(selected_font)
+            if not font_name:
+                app.logger.warning(f'Invalid font selected: {selected_font}')
+                font_name = next(iter(font_mapping.values()),'Roboto-Bold.ttf')
 
-            background_layer = Image.new("RGBA", original_image.size, (255, 255, 255, 255))
-            for x in range(original_image.width):
-                for y in range(original_image.height):
-                    pixel_main = main_image.getpixel((x, y))
-                    if pixel_main[3] == 0:
-                        background_layer.putpixel((x, y), original_image.getpixel((x, y)))
+            font_size = int(request.form.get('font_size', 800))
+            font_size = max(20, min(font_size, 1200))
 
-            background_layer.save(output_background_path)
+            font_color_hex = request.form.get('font_color', '#ffffff')
+            font_transparency = int(request.form.get('font_transparency', 235))
+            font_transparency = max(0, min(font_transparency, 255))
 
-            text_layer = Image.new("RGBA", background_layer.size, (255, 255, 255, 0))
+            rotation_angle = int(request.form.get('text_rotation_angle', 0))
+            horizontal_offset_percent = int(request.form.get('horizontal_offset', 0))
+            vertical_offset_percent = int(request.form.get('vertical_offset', 0))
+
+            font_color = tuple(
+                int(font_color_hex.lstrip('#')[i:i+2], 16)
+                for i in (0, 2, 4)
+            )
+
+            # font_path = os.path.join(FONT_FOLDER, font_name)
+            font_path = os.path.abspath(os.path.join(FONT_FOLDER, font_name))
+
+            print("Resolved font path:", font_path)
+            print("Font exists:", os.path.exists(font_path))
+
+            with open(input_path, 'rb') as image_file:
+                cutout_data = remove(image_file.read())
+
+            with open(cutout_path, 'wb') as f:
+                f.write(cutout_data)
+
+            original_image = ImageOps.exif_transpose(
+                Image.open(input_path)
+            ).convert('RGBA')
+
+            foreground = ImageOps.exif_transpose(
+                Image.open(cutout_path)
+            ).convert('RGBA')
+
+            foreground = foreground.resize(
+                original_image.size,
+                Image.Resampling.LANCZOS
+            )
+
+            background = original_image.copy()
+
+            text_layer = Image.new(
+                'RGBA',
+                original_image.size,
+                (255, 255, 255, 0)
+            )
+
             draw = ImageDraw.Draw(text_layer)
 
-            font = ImageFont.truetype(font_path, font_size)
-            text_bbox = draw.textbbox((0, 0), custom_text, font=font)
-            text_width = text_bbox[2] - text_bbox[0]
-            text_height = text_bbox[3] - text_bbox[1]
+            # font = ImageFont.truetype(font_path, font_size)
+            try:
+                font = ImageFont.truetype(font_path, font_size)
 
-            horizontal_offset = int(background_layer.width * horizontal_offset_percentage / 100)
-            vertical_offset = int(background_layer.height * vertical_offset_percentage / 100)
+            except Exception:
+
+                fallback_font = os.path.join(
+                    FONT_FOLDER,
+                    'Roboto-Bold.ttf'
+                )
+
+                app.logger.warning(
+                    f'Failed loading font: {font_path}'
+                )
+
+                font = ImageFont.truetype(
+                    fallback_font,
+                    font_size
+                )
+
+            bbox = draw.textbbox((0, 0), custom_text, font=font)
+
+            text_width = bbox[2] - bbox[0]
+            text_height = bbox[3] - bbox[1]
+
+            horizontal_offset = int(
+                original_image.width * horizontal_offset_percent / 100
+            )
+
+            vertical_offset = int(
+                original_image.height * vertical_offset_percent / 100
+            )
 
             text_position = (
-                ((background_layer.width - text_width) // 2) + horizontal_offset,
-                ((background_layer.height - text_height) // 2) + vertical_offset
+                ((original_image.width - text_width) // 2) + horizontal_offset,
+                ((original_image.height - text_height) // 2) + vertical_offset
             )
 
-            text_color_with_alpha = (*font_color, font_transparency)
-            draw.text(text_position, custom_text, font=font, fill=text_color_with_alpha)
+            text_color = (*font_color, font_transparency)
 
-            rotated_text_layer = text_layer.rotate(text_rotation_angle, expand=True)
-            rotated_text_position = (
-                (background_layer.width - rotated_text_layer.width) // 2,
-                (background_layer.height - rotated_text_layer.height) // 2,
+            draw.text(
+                text_position,
+                custom_text,
+                font=font,
+                fill=text_color
             )
 
-            centered_text_layer = Image.new("RGBA", background_layer.size, (255, 255, 255, 0))
-            centered_text_layer.paste(rotated_text_layer, rotated_text_position, rotated_text_layer)
+            rotated_text = text_layer.rotate(rotation_angle, expand=False)
 
-            background_with_text = Image.alpha_composite(background_layer, centered_text_layer)
-            final_image = Image.alpha_composite(background_with_text, main_image)
+            composed = Image.alpha_composite(background, rotated_text)
+            final_image = Image.alpha_composite(composed, foreground)
 
-            final_image_rgb = final_image.convert("RGB")
-            final_image_rgb.save(output_final_path)
+            final_image.convert('RGB').save(output_path, quality=95)
 
-            delayed_cleanup([output_main_path, output_background_path])
+            delayed_cleanup([
+                input_path,
+                output_path,
+                cutout_path
+            ])
 
-            return send_from_directory(app.config['OUTPUT_FOLDER'], "final_image.jpg", as_attachment=True)
+            return send_file(
+                output_path,
+                mimetype='image/jpeg',
+                as_attachment=True,
+                download_name='processed-image.jpg'
+            )
 
         except Exception as e:
-            return f"Error processing image: {e}", 500
+            app.logger.exception('Image processing failed')
+            return f'Processing failed: {str(e)}', 500
 
-    return render_template('index.html', font_mapping=font_mapping)
+    return render_template(
+        'index.html',
+        font_mapping=font_mapping
+    )
+
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(host='0.0.0.0', port=5000)
