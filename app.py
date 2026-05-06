@@ -2,9 +2,12 @@ import os
 import time
 import uuid
 import threading
+from functools import lru_cache
+from io import BytesIO
+
 from flask import Flask, Response, render_template, request, send_file
-from rembg import remove
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from rembg import new_session, remove
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
@@ -17,6 +20,13 @@ FONT_FOLDER = os.path.join(BASE_DIR, 'static', 'fonts')
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
 MAX_FILE_SIZE = 10 * 1024 * 1024
+REMBG_MODEL = 'u2net'
+SEGMENTATION_MAX_SIDE = 1800
+MASK_SMOOTHING_RADIUS = 1.2
+MASK_MEDIAN_SIZE = 3
+ALPHA_MATTING_FOREGROUND_THRESHOLD = 235
+ALPHA_MATTING_BACKGROUND_THRESHOLD = 15
+ALPHA_MATTING_ERODE_SIZE = 5
 
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['OUTPUT_FOLDER'] = OUTPUT_FOLDER
@@ -72,6 +82,82 @@ def load_font_mapping():
 
     return dict(sorted(font_mapping.items()))
 
+
+@lru_cache(maxsize=1)
+def get_rembg_session():
+    return new_session(REMBG_MODEL)
+
+
+def load_source_image(source):
+    with Image.open(source) as image:
+        return ImageOps.exif_transpose(image).convert('RGBA')
+
+
+def resize_for_segmentation(image):
+    max_side = max(image.size)
+
+    if max_side <= SEGMENTATION_MAX_SIDE:
+        return image
+
+    scale = SEGMENTATION_MAX_SIDE / max_side
+
+    resized_size = (
+        max(1, int(image.width * scale)),
+        max(1, int(image.height * scale))
+    )
+
+    return image.resize(
+        resized_size,
+        Image.Resampling.LANCZOS
+    )
+
+
+def build_foreground_cutout(image):
+    segmentation_source = resize_for_segmentation(
+        image.convert('RGB')
+    )
+
+    mask = remove(
+        segmentation_source,
+        session=get_rembg_session(),
+        only_mask=True,
+        post_process_mask=True,
+        alpha_matting=True,
+        alpha_matting_foreground_threshold=ALPHA_MATTING_FOREGROUND_THRESHOLD,
+        alpha_matting_background_threshold=ALPHA_MATTING_BACKGROUND_THRESHOLD,
+        alpha_matting_erode_size=ALPHA_MATTING_ERODE_SIZE
+    ).convert('L')
+
+    if mask.size != image.size:
+        mask = mask.resize(
+            image.size,
+            Image.Resampling.LANCZOS
+        )
+
+    mask = mask.filter(
+        ImageFilter.MedianFilter(
+            size=MASK_MEDIAN_SIZE
+        )
+    )
+
+    mask = mask.filter(
+        ImageFilter.GaussianBlur(
+            radius=MASK_SMOOTHING_RADIUS
+        )
+    )
+
+    foreground = image.copy()
+    foreground.putalpha(mask)
+
+    return foreground
+
+
+def foreground_to_png_bytes(image):
+    buffer = BytesIO()
+    image.save(buffer, format='PNG')
+    buffer.seek(0)
+    return buffer.read()
+
 @app.route('/preview-cutout', methods=['POST'])
 def preview_cutout():
 
@@ -82,9 +168,13 @@ def preview_cutout():
 
         uploaded_file = request.files['image']
 
-        image_data = uploaded_file.read()
+        source_image = load_source_image(
+            BytesIO(uploaded_file.read())
+        )
 
-        output = remove(image_data)
+        output = foreground_to_png_bytes(
+            build_foreground_cutout(source_image)
+        )
 
         return Response(
             output,
@@ -168,24 +258,15 @@ def index():
             print("Resolved font path:", font_path)
             print("Font exists:", os.path.exists(font_path))
 
-            with open(input_path, 'rb') as image_file:
-                cutout_data = remove(image_file.read())
+            original_image = load_source_image(input_path)
+            foreground = build_foreground_cutout(original_image)
 
             with open(cutout_path, 'wb') as f:
-                f.write(cutout_data)
-
-            original_image = ImageOps.exif_transpose(
-                Image.open(input_path)
-            ).convert('RGBA')
-
-            foreground = ImageOps.exif_transpose(
-                Image.open(cutout_path)
-            ).convert('RGBA')
-
-            foreground = foreground.resize(
-                original_image.size,
-                Image.Resampling.LANCZOS
-            )
+                f.write(
+                    foreground_to_png_bytes(
+                        foreground
+                    )
+                )
 
             background = original_image.copy()
 
